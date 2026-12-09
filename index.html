@@ -1,148 +1,220 @@
 
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI SIGNAL PRO</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI SIGNAL PRO V2</title>
 <style>
 *{box-sizing:border-box}
-body{font-family:Arial;background:#f5f4ed;color:#182638;padding:15px;margin:0}
+body{font-family:Arial;background:#f5f4ed;color:#182520;padding:14px}
 main{max-width:480px;margin:auto}
-.card{background:white;border:1px solid #d8d5c5;border-radius:16px;padding:16px;margin:12px 0}
+.card{background:white;border:1px solid #ddd;border-radius:16px;padding:16px;margin:12px 0}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.grid .card{margin:0}
 h1{font-size:26px}
 h2{margin:8px 0}
 small{color:#657080}
-input,select,button{padding:12px;font-size:16px;border:1px solid #ddd;border-radius:8px;width:100%}
-button{background:#176b40;color:white;margin-top:15px}
-.line{display:flex;align-items:center;justify-content:space-between;margin:10px 0}
-.line input{width:100px}
-.bar{height:15px;background:#e5aaaa;border-radius:10px;overflow:hidden}
-#bar{height:100%;width:50%;background:#218447}
+select,button,input{font-size:16px;padding:12px;border:1px solid #ccc;border-radius:8px}
+select,button{width:100%}
+button{background:#176b40;color:white;margin-top:10px}
 .green{color:#16803d}
 .red{color:#b52b35}
+.bar{height:16px;background:#dfa6a6;border-radius:20px;overflow:hidden}
+#bar{height:100%;width:50%;background:#16803d}
+.line{display:flex;justify-content:space-between;align-items:center;margin:10px 0}
+input{width:100px}
 </style>
 </head>
 <body>
 <main>
 <h1>AI SIGNAL PRO</h1>
-<small>V1.0 - Manual Analysis</small>
+<small>V2.0 - Automatic RSI Engine</small>
+
 <div class="card">
-<select id="market" onchange="resetSignal()">
-<option>XAUUSD - Gold</option>
-<option>BTCUSD - Bitcoin</option>
+<select id="market" onchange="refresh()">
+<option value="BTC">BTCUSD - Bitcoin</option>
+<option value="GOLD">XAUUSD - Gold</option>
 </select>
+<p id="feed">Connecting...</p>
+<p id="price">Price: --</p>
 </div>
+
 <div class="card">
 <small>SIGNAL STATUS</small>
 <h2 id="signal">WAIT</h2>
 <p id="status">Awaiting analysis</p>
 </div>
+
 <div class="grid">
 <div class="card">
 <small>BUY SCORE</small>
-<h2 class="green" id="buy">50%</h2>
+<h2 class="green" id="buy">--</h2>
 </div>
 <div class="card">
 <small>SELL SCORE</small>
-<h2 class="red" id="sell">50%</h2>
+<h2 class="red" id="sell">--</h2>
 </div>
 </div>
+
 <div class="card">
 <div class="bar"><div id="bar"></div></div>
 </div>
+
 <div class="card">
-<b>Multi-Timeframe RSI</b>
-<div id="inputs"></div>
-<p>HTF Trend</p>
-<select id="trend">
-<option value="0.5">Neutral</option>
-<option value="1">Bullish</option>
-<option value="0">Bearish</option>
-</select>
-<p>BBMA Direction</p>
-<select id="bbma">
-<option value="0.5">Neutral</option>
-<option value="1">Bullish</option>
-<option value="0">Bearish</option>
-</select>
-<button onclick="analyse()">ANALYSE SIGNAL</button>
+<b>Multi-Timeframe RSI (14)</b>
+<div id="rows"></div>
+<button onclick="refresh()">Refresh Market Data</button>
+<button onclick="manual()">Manual Gold Analysis</button>
 </div>
-<div class="grid">
+
 <div class="card">
-<small>HTF BIAS</small>
-<h3 id="bias">Neutral</h3>
-</div>
-<div class="card">
+<small>HIGHER TIMEFRAME BIAS</small>
+<h2 id="bias">--</h2>
 <small>CONFLUENCE</small>
-<h3 id="strength">Weak</h3>
+<h2 id="conf">--</h2>
 </div>
+
 <div class="card">
-<small>ENTRY ZONE</small>
-<p>Pending data</p>
+<small>ENTRY / SL / TP</small>
+<p>Pending price structure analysis</p>
+<small>RSI alignment is not a win probability. Signals are experimental.</small>
 </div>
-<div class="card">
-<small>MID ENTRY</small>
-<p>Pending data</p>
-</div>
-<div class="card">
-<small>STOP LOSS</small>
-<p>Pending data</p>
-</div>
-<div class="card">
-<small>TP LEVELS</small>
-<p>Pending data</p>
-</div>
-</div>
-<p><small>Manual analysis only. Scores represent indicator alignment, not win probability. Live data is not connected.</small></p>
 </main>
+
 <script>
-const e=id=>document.getElementById(id);
-const tf=["M5","M15","M30","H1","H4"];
-const w=[10,15,15,25,35];
-tf.forEach((t,i)=>{
-e("inputs").innerHTML+=
-'<div class="line"><b>'+t+
-'</b><input type="number" min="0" max="100" value="50" id="r'+i+'"></div>';
+const el=id=>document.getElementById(id);
+const frames=["M5","M15","M30","H1","H4"];
+const weights=[10,20,20,25,25];
+let run=0;
+let busy=false;
+
+el("rows").innerHTML=frames.map(f=>
+`<div class="line"><b>${f}</b>
+<input id="${f}" type="number" min="0" max="100" step="0.1" placeholder="--"></div>`
+).join("");
+
+function reset(){
+el("signal").textContent="WAIT";
+el("signal").className="";
+el("status").textContent="Awaiting valid data";
+el("buy").textContent="--";
+el("sell").textContent="--";
+el("bar").style.width="50%";
+el("bias").textContent="--";
+el("conf").textContent="--";
+}
+
+function rsi(a){
+if(a.length<15)throw Error("Insufficient candles");
+let g=0,l=0;
+for(let i=1;i<=14;i++){
+let d=a[i]-a[i-1];
+g+=Math.max(d,0);
+l+=Math.max(-d,0);
+}
+g/=14;l/=14;
+for(let i=15;i<a.length;i++){
+let d=a[i]-a[i-1];
+g=(g*13+Math.max(d,0))/14;
+l=(l*13+Math.max(-d,0))/14;
+}
+return l===0?(g===0?50:100):100-100/(1+g/l);
+}
+
+async function candles(sec){
+let url="https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity="+sec;
+let res=await fetch(url,{cache:"no-store"});
+if(!res.ok)throw Error("Market feed unavailable");
+let a=await res.json();
+if(!Array.isArray(a))throw Error("Invalid data");
+return a.filter(c=>c[0]+sec<=Date.now()/1000)
+.sort((a,b)=>a[0]-b[0]);
+}
+
+function aggregate(a,sec,base){
+let groups={};
+a.forEach(c=>{
+let t=Math.floor(c[0]/sec)*sec;
+(groups[t]??=[]).push(c);
 });
-function analyse(){
-let total=0;
-for(let i=0;i<5;i++){
-let raw=e("r"+i).value;
-let r=Number(raw);
-if(raw===""||!Number.isFinite(r)||r<0||r>100){
-alert("Enter RSI between 0 and 100");
+return Object.values(groups)
+.filter(g=>g.length===sec/base)
+.map(g=>g[g.length-1][4]);
+}
+
+function analyze(v){
+let buy=0,sell=0;
+v.forEach((x,i)=>{
+if(x>52)buy+=weights[i];
+else if(x<48)sell+=weights[i];
+});
+el("buy").textContent=buy+"%";
+el("sell").textContent=sell+"%";
+el("bar").style.width=buy+"%";
+let s=buy>=90?"BUY":sell>=90?"SELL":"WAIT";
+el("signal").textContent=s;
+el("signal").className=s==="BUY"?"green":s==="SELL"?"red":"";
+el("status").textContent=s==="WAIT"?"Alignment below 90%":"RSI alignment detected";
+el("bias").textContent=v[4]>52?"Bullish":v[4]<48?"Bearish":"Neutral";
+el("conf").textContent=Math.max(buy,sell)>=90?"Strong":"Not aligned";
+}
+
+async function refresh(){
+let id=++run;
+reset();
+frames.forEach(f=>el(f).value="");
+el("price").textContent="Price: --";
+let gold=el("market").value==="GOLD";
+frames.forEach(f=>el(f).readOnly=!gold);
+if(gold){
+el("feed").textContent="Gold: Manual input required";
 return;
 }
-total+=w[i]*(r>55?1:r<45?0:0.5);
+el("feed").textContent="Loading BTC data...";
+busy=true;
+try{
+let [m5,m15,h1]=await Promise.all([
+candles(300),candles(900),candles(3600)
+]);
+if(id!==run)return;
+if(!m5.length||Date.now()/1000-m5[m5.length-1][0]>900)
+throw Error("Stale data");
+let v=[
+rsi(m5.map(c=>c[4])),
+rsi(m15.map(c=>c[4])),
+rsi(aggregate(m15,1800,900)),
+rsi(h1.map(c=>c[4])),
+rsi(aggregate(h1,14400,3600))
+];
+v.forEach((x,i)=>el(frames[i]).value=x.toFixed(1));
+el("price").textContent="Last closed M5: $"+m5[m5.length-1][4];
+el("feed").textContent="Coinbase BTC | Updated "+new Date().toLocaleTimeString();
+analyze(v);
+}catch(e){
+if(id!==run)return;
+reset();
+el("feed").textContent="Data unavailable. Try refresh.";
+}finally{
+busy=false;
 }
-let t=Number(e("trend").value);
-let b=Number(e("bbma").value);
-let buy=Math.round(total*0.6+t*20+b*20);
-let sell=100-buy;
-let s=buy>=90?"CONFIRMED BUY":
-sell>=90?"CONFIRMED SELL":
-buy>=75?"EARLY BUY":
-sell>=75?"EARLY SELL":"WAIT";
-e("buy").textContent=buy+"%";
-e("sell").textContent=sell+"%";
-e("bar").style.width=buy+"%";
-e("signal").textContent=s;
-e("signal").style.color=s.includes("BUY")?
-"green":s.includes("SELL")?"red":"gray";
-e("status").textContent=Math.max(buy,sell)>=90?
-"ALIGNED":"Monitoring conditions";
-e("bias").textContent=t===1?"Bullish":t===0?"Bearish":"Neutral";
-e("strength").textContent=Math.max(buy,sell)>=90?
-"Strong":Math.max(buy,sell)>=75?"Moderate":"Weak";
 }
-function resetSignal(){
-for(let i=0;i<5;i++)e("r"+i).value=50;
-e("trend").value="0.5";
-e("bbma").value="0.5";
-analyse();
+
+function manual(){
+if(el("market").value!=="GOLD")return;
+let v=frames.map(f=>el(f).value===""?NaN:Number(el(f).value));
+if(v.some(x=>!Number.isFinite(x)||x<0||x>100)){
+reset();
+el("status").textContent="Enter all five valid RSI values";
+return;
 }
+analyze(v);
+el("feed").textContent="Gold: Manual RSI analysis";
+}
+
+refresh();
+setInterval(()=>{
+if(el("market").value==="BTC"&&!busy)refresh();
+},60000);
 </script>
 </body>
 </html>
